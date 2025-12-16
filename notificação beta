@@ -1,0 +1,199 @@
+-- =====================================================
+-- CONFIG TELEGRAM (JÁ PREENCHIDO)
+-- =====================================================
+local TELEGRAM_TOKEN = "7876904259:AAFFzeYkNCam75i3b-1TDyMkr8DV7Z5Yvys"
+local TELEGRAM_CHAT_ID = "7388756277"
+
+-- =====================================================
+-- SERVICES
+-- =====================================================
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local LocalPlayer = Players.LocalPlayer
+
+local request = (syn and syn.request) or request or http_request
+
+-- =====================================================
+-- TELEGRAM SEND
+-- =====================================================
+local function sendTelegram(msg)
+    if not request then return end
+
+    request({
+        Url = "https://api.telegram.org/bot"..TELEGRAM_TOKEN.."/sendMessage",
+        Method = "POST",
+        Headers = {["Content-Type"] = "application/json"},
+        Body = HttpService:JSONEncode({
+            chat_id = TELEGRAM_CHAT_ID,
+            text = msg
+        })
+    })
+end
+
+-- =====================================================
+-- TELEGRAM GET UPDATES
+-- =====================================================
+local lastUpdate = 0
+
+local function getTelegramUpdates()
+    if not request then return {} end
+
+    local res = request({
+        Url = "https://api.telegram.org/bot"..TELEGRAM_TOKEN.."/getUpdates?offset="..lastUpdate,
+        Method = "GET"
+    })
+
+    if not res or not res.Body then return {} end
+    local data = HttpService:JSONDecode(res.Body)
+
+    return data.result or {}
+end
+
+-- =====================================================
+-- UI
+-- =====================================================
+local gui = Instance.new("ScreenGui", game.CoreGui)
+gui.Name = "BrainrotHub"
+gui.ResetOnSpawn = false
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.fromScale(0.32, 0.4)
+frame.Position = UDim2.fromScale(0.02, 0.3)
+frame.BackgroundColor3 = Color3.fromRGB(20,20,20)
+frame.BackgroundTransparency = 0.15
+frame.BorderSizePixel = 0
+frame.Visible = false
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0,14)
+
+local title = Instance.new("TextLabel", frame)
+title.Size = UDim2.new(1,-10,0,40)
+title.Position = UDim2.new(0,5,0,5)
+title.Text = "🧠 Brainrots > 500K/s"
+title.TextColor3 = Color3.new(1,1,1)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+
+local list = Instance.new("Frame", frame)
+list.Position = UDim2.new(0,5,0,50)
+list.Size = UDim2.new(1,-10,1,-55)
+list.BackgroundTransparency = 1
+
+local layout = Instance.new("UIListLayout", list)
+layout.Padding = UDim.new(0,6)
+
+local shown = {}
+
+local function createButton(nome, rate, placeId, jobId)
+    if shown[jobId] then return end
+    shown[jobId] = true
+
+    frame.Visible = true
+
+    local btn = Instance.new("TextButton", list)
+    btn.Size = UDim2.new(1,0,0,46)
+    btn.TextWrapped = true
+    btn.Text = "🧠 "..nome.." | "..rate.."\n[CLIQUE PARA ENTRAR]"
+    btn.BackgroundColor3 = Color3.fromRGB(45,45,45)
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 14
+    btn.BorderSizePixel = 0
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0,10)
+
+    btn.MouseButton1Click:Connect(function()
+        TeleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
+    end)
+end
+
+-- =====================================================
+-- RATE PARSER
+-- =====================================================
+local function rateToNumber(rate)
+    local n, s = rate:match("%$(%d+%.?%d*)([KMB]?)")
+    n = tonumber(n)
+    if s == "K" then n *= 1e3 end
+    if s == "M" then n *= 1e6 end
+    if s == "B" then n *= 1e9 end
+    return n
+end
+
+-- =====================================================
+-- SCAN BRAINROTS (SEU CÓDIGO ORIGINAL)
+-- =====================================================
+local plots = workspace:WaitForChild("Plots")
+
+local raridades = {
+    Common=true, Rare=true, Epic=true, Legendary=true, Mythic=true
+}
+
+for _, base in pairs(plots:GetChildren()) do
+    if not base:IsA("Model") then continue end
+
+    for _, guiObj in pairs(base:GetDescendants()) do
+        if guiObj:IsA("BillboardGui") or guiObj:IsA("SurfaceGui") then
+            for _, rateLabel in pairs(guiObj:GetDescendants()) do
+                if rateLabel:IsA("TextLabel") then
+                    local rate = rateLabel.Text:match("%$[%d%.]+[KMB]?/s")
+                    if rate then
+                        local nome
+                        local distMin = math.huge
+
+                        for _, nameLabel in pairs(guiObj:GetDescendants()) do
+                            if nameLabel:IsA("TextLabel") then
+                                local t = nameLabel.Text
+                                if t ~= "" and not t:find("%$") and not t:find("/s") and not raridades[t] then
+                                    local d = math.abs(nameLabel.AbsolutePosition.Y - rateLabel.AbsolutePosition.Y)
+                                    if d < distMin then
+                                        distMin = d
+                                        nome = t
+                                    end
+                                end
+                            end
+                        end
+
+                        if nome then
+                            local value = rateToNumber(rate)
+                            if value >= 500000 then
+                                local msg =
+                                    "BRAINROT DETECTADO\n\n"..
+                                    "🧠 "..nome..
+                                    "\n💰 "..rate..
+                                    "\n🌍 JobId: "..game.JobId..
+                                    "\n🎮 PlaceId: "..game.PlaceId
+
+                                sendTelegram(msg)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- =====================================================
+-- TELEGRAM LISTENER (SYNC ENTRE PLAYERS)
+-- =====================================================
+task.spawn(function()
+    while true do
+        for _, upd in pairs(getTelegramUpdates()) do
+            lastUpdate = upd.update_id + 1
+
+            if upd.message and upd.message.text then
+                local txt = upd.message.text
+
+                local nome = txt:match("🧠 (.-)\n")
+                local rate = txt:match("💰 (.-)\n")
+                local jobId = txt:match("JobId: ([%w%-]+)")
+                local placeId = txt:match("PlaceId: (%d+)")
+
+                if nome and rate and jobId and placeId then
+                    createButton(nome, rate, tonumber(placeId), jobId)
+                end
+            end
+        end
+        task.wait(5)
+    end
+end)
